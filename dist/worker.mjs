@@ -2433,6 +2433,9 @@ export async function fetch(request, env = {}, ctx = {}) {
   if (pathname === "/robots.txt") {
     return textResponse(buildRobotsTxt(baseUrl), "text/plain; charset=utf-8");
   }
+  if (pathname === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
+    return textResponse("e4c9a17b3f5248d0a6e18c4b9d20f73a", "text/plain; charset=utf-8");
+  }
   if (pathname === "/llms.txt") {
     return textResponse(buildLlmsTxt(baseUrl), "text/markdown; charset=utf-8");
   }
