@@ -1,0 +1,23 @@
+name = "moni-tools"
+main = "dist/worker.mjs"
+compatibility_date = "2026-12-13"
+workers_dev = true
+
+# Custom domain. The monis.dpdns.org zone must be active in the same
+# Cloudflare account. Wrangler creates the DNS record and certificate.
+routes = [
+  { pattern = "tools.monis.dpdns.org", custom_domain = true }
+]
+
+[vars]
+PUBLIC_BASE_URL = "https://tools.monis.dpdns.org"
+PAIR_CACHE_TTL_SECONDS = "30"
+COINS_CACHE_TTL_SECONDS = "300"
+
+# Optional monetization secrets/vars (set via Wrangler when ready):
+#   npx wrangler secret put SIDESHIFT_AFFILIATE_ID
+#   npx wrangler secret put SIDESHIFT_SECRET
+#   ADSGRAM_BLOCK_ID = ""   # Optional TON USDT ad block ID for /tma
+
+[observability]
+enabled = true

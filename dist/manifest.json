@@ -1,0 +1,11 @@
+{
+  "name": "moni-tools",
+  "version": "1.0.0",
+  "bytes": 168715,
+  "kib": 164.8,
+  "sha256": "95c3edb9e4c7e5d6cdbe85972d90c776005146d186fc66fcf956e63d3d154587",
+  "exportsFetch": true,
+  "zeroRuntimeDependencies": true,
+  "styleCssBytes": 16110,
+  "clientJsBytes": 60306
+}

@@ -1,0 +1,338 @@
+import { SIDESHIFT_API_BASE, USER_AGENT } from "./config.mjs";
+
+const PAIR_SEGMENT_RE = /^[a-z0-9]{1,20}-[a-z0-9]{2,24}$/i;
+const COIN_TOKEN_RE = /^[a-z0-9]{1,20}$/i;
+const NETWORK_TOKEN_RE = /^[a-z0-9]{2,24}$/i;
+
+const pairCache = new Map();
+let coinsCache = { data: null, expiresAt: 0 };
+
+export function isValidPairSegment(seg) {
+  return typeof seg === "string" && PAIR_SEGMENT_RE.test(seg.trim());
+}
+
+function prunePairCache() {
+  if (pairCache.size <= 200) return;
+  const firstKey = pairCache.keys().next().value;
+  if (firstKey !== undefined) pairCache.delete(firstKey);
+}
+
+export async function fetchSideShiftPair(fromRaw, toRaw, env = {}, fetchImpl = globalThis.fetch) {
+  const from = String(fromRaw || "").trim().toLowerCase();
+  const to = String(toRaw || "").trim().toLowerCase();
+  if (!isValidPairSegment(from) || !isValidPairSegment(to)) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_PAIR",
+      message: "Both 'from' and 'to' must use coin-network format (e.g. btc-bitcoin, usdt-ethereum)."
+    };
+  }
+  if (from === to) {
+    return {
+      ok: false,
+      status: 400,
+      code: "IDENTICAL_PAIR",
+      message: "Deposit and settle coin-network cannot be identical."
+    };
+  }
+
+  const ttlMs = Math.max(5, Number(env?.PAIR_CACHE_TTL_SECONDS || 30)) * 1000;
+  const cacheKey = `${from}::${to}`;
+  const now = Date.now();
+  const hit = pairCache.get(cacheKey);
+  if (hit && hit.expiresAt > now) {
+    return { ...hit.value, cached: true };
+  }
+
+  const url = `${SIDESHIFT_API_BASE}/pair/${encodeURIComponent(from)}/${encodeURIComponent(to)}`;
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json"
+      }
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+
+    if (!res.ok) {
+      const errCode = json?.error?.code || "UPSTREAM_ERROR";
+      const errMsg = json?.error?.message || `SideShift returned HTTP ${res.status}`;
+      const result = {
+        ok: false,
+        status: res.status === 400 || res.status === 404 ? 422 : 502,
+        upstreamStatus: res.status,
+        code: errCode,
+        message: errMsg,
+        from,
+        to,
+        fetchedAt: new Date(now).toISOString(),
+        cached: false
+      };
+      if (res.status === 400 || res.status === 404) {
+        pairCache.set(cacheKey, { value: result, expiresAt: now + Math.min(ttlMs, 15000) });
+        prunePairCache();
+      }
+      return result;
+    }
+
+    if (!json || typeof json.rate === "undefined") {
+      return {
+        ok: false,
+        status: 502,
+        code: "MALFORMED_UPSTREAM",
+        message: "SideShift pair response did not contain a valid rate."
+      };
+    }
+
+    const result = {
+      ok: true,
+      status: 200,
+      cached: false,
+      fetchedAt: new Date(now).toISOString(),
+      ttlSeconds: Math.round(ttlMs / 1000),
+      from,
+      to,
+      affiliateConfigured: Boolean(env?.SIDESHIFT_AFFILIATE_ID),
+      quote: {
+        depositCoin: json.depositCoin,
+        depositNetwork: json.depositNetwork,
+        settleCoin: json.settleCoin,
+        settleNetwork: json.settleNetwork,
+        rate: json.rate,
+        min: json.min,
+        max: json.max
+      }
+    };
+    pairCache.set(cacheKey, { value: result, expiresAt: now + ttlMs });
+    prunePairCache();
+    return result;
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      code: "UPSTREAM_UNREACHABLE",
+      message: err?.message || "Failed to reach SideShift v2 API."
+    };
+  }
+}
+
+export async function fetchSideShiftCoins(env = {}, fetchImpl = globalThis.fetch) {
+  const ttlMs = Math.max(30, Number(env?.COINS_CACHE_TTL_SECONDS || 300)) * 1000;
+  const now = Date.now();
+  if (coinsCache.data && coinsCache.expiresAt > now) {
+    return { ...coinsCache.data, cached: true };
+  }
+
+  try {
+    const res = await fetchImpl(`${SIDESHIFT_API_BASE}/coins`, {
+      method: "GET",
+      headers: {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json"
+      }
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 502,
+        code: "UPSTREAM_ERROR",
+        message: `SideShift /coins returned HTTP ${res.status}`
+      };
+    }
+    const raw = await res.json();
+    if (!Array.isArray(raw)) {
+      return {
+        ok: false,
+        status: 502,
+        code: "MALFORMED_UPSTREAM",
+        message: "SideShift /coins did not return an array."
+      };
+    }
+    const coins = raw.map((c) => ({
+      coin: c.coin,
+      name: c.name,
+      networks: Array.isArray(c.networks) ? c.networks : [],
+      mainnet: c.mainnet || null,
+      fixedOnly: Boolean(c.fixedOnly),
+      variableOnly: Boolean(c.variableOnly)
+    }));
+    const payload = {
+      ok: true,
+      status: 200,
+      cached: false,
+      fetchedAt: new Date(now).toISOString(),
+      totalCoins: coins.length,
+      coins
+    };
+    coinsCache = { data: payload, expiresAt: now + ttlMs };
+    return payload;
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      code: "UPSTREAM_UNREACHABLE",
+      message: err?.message || "Failed to reach SideShift /coins."
+    };
+  }
+}
+
+export async function createSideShiftOrder(body, request, env = {}, fetchImpl = globalThis.fetch) {
+  const affiliateId = String(env?.SIDESHIFT_AFFILIATE_ID || "").trim();
+  if (!affiliateId) {
+    return {
+      ok: false,
+      status: 503,
+      code: "AFFILIATE_NOT_CONFIGURED",
+      message: "Non-custodial shift creation requires SIDESHIFT_AFFILIATE_ID to be configured on this Worker. Live read-only quotes remain available via GET /api/pair."
+    };
+  }
+
+  const depositCoin = String(body?.depositCoin || "").trim();
+  const depositNetwork = String(body?.depositNetwork || "").trim().toLowerCase();
+  const settleCoin = String(body?.settleCoin || "").trim();
+  const settleNetwork = String(body?.settleNetwork || "").trim().toLowerCase();
+  const settleAddress = String(body?.settleAddress || "").trim();
+  const refundAddress = String(body?.refundAddress || "").trim();
+  const settleMemo = String(body?.settleMemo || "").trim();
+  const refundMemo = String(body?.refundMemo || "").trim();
+  const shiftType = body?.type === "fixed" ? "fixed" : "variable";
+  const depositAmount = body?.depositAmount !== undefined && body?.depositAmount !== "" ? String(body.depositAmount).trim() : "";
+
+  if (!COIN_TOKEN_RE.test(depositCoin) || !NETWORK_TOKEN_RE.test(depositNetwork) ||
+      !COIN_TOKEN_RE.test(settleCoin) || !NETWORK_TOKEN_RE.test(settleNetwork)) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_ASSETS",
+      message: "Valid depositCoin, depositNetwork, settleCoin, and settleNetwork are required."
+    };
+  }
+  if (settleAddress.length < 8 || settleAddress.length > 160) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_SETTLE_ADDRESS",
+      message: "Provide a valid destination settleAddress."
+    };
+  }
+
+  const cfIp = request?.headers?.get("cf-connecting-ip");
+  const xff = request?.headers?.get("x-forwarded-for");
+  const userIp = (cfIp || (xff ? xff.split(",")[0].trim() : "") || "127.0.0.1");
+
+  const headers = {
+    "User-Agent": USER_AGENT,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "x-user-ip": userIp
+  };
+  if (env?.SIDESHIFT_SECRET) {
+    headers["x-sideshift-secret"] = String(env.SIDESHIFT_SECRET).trim();
+  }
+
+  try {
+    if (shiftType === "fixed") {
+      if (!depositAmount || !(Number(depositAmount) > 0)) {
+        return {
+          ok: false,
+          status: 400,
+          code: "AMOUNT_REQUIRED",
+          message: "Fixed-rate shifts require a positive depositAmount."
+        };
+      }
+      const qRes = await fetchImpl(`${SIDESHIFT_API_BASE}/quotes`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          depositCoin,
+          depositNetwork,
+          settleCoin,
+          settleNetwork,
+          depositAmount,
+          affiliateId
+        })
+      });
+      const qJson = await qRes.json().catch(() => null);
+      if (!qRes.ok || !qJson?.id) {
+        return {
+          ok: false,
+          status: qRes.status >= 400 && qRes.status < 500 ? 422 : 502,
+          code: qJson?.error?.code || "QUOTE_FAILED",
+          message: qJson?.error?.message || `SideShift /quotes returned HTTP ${qRes.status}`
+        };
+      }
+      const payload = {
+        quoteId: qJson.id,
+        settleAddress,
+        affiliateId
+      };
+      if (refundAddress) payload.refundAddress = refundAddress;
+      if (settleMemo) payload.settleMemo = settleMemo;
+      if (refundMemo) payload.refundMemo = refundMemo;
+
+      const sRes = await fetchImpl(`${SIDESHIFT_API_BASE}/shifts/fixed`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      });
+      const sJson = await sRes.json().catch(() => null);
+      if (!sRes.ok) {
+        return {
+          ok: false,
+          status: sRes.status >= 400 && sRes.status < 500 ? 422 : 502,
+          code: sJson?.error?.code || "SHIFT_FAILED",
+          message: sJson?.error?.message || `SideShift /shifts/fixed returned HTTP ${sRes.status}`
+        };
+      }
+      return { ok: true, status: 201, type: "fixed", shift: sJson };
+    }
+
+    const payload = {
+      depositCoin,
+      depositNetwork,
+      settleCoin,
+      settleNetwork,
+      settleAddress,
+      affiliateId
+    };
+    if (refundAddress) payload.refundAddress = refundAddress;
+    if (settleMemo) payload.settleMemo = settleMemo;
+    if (refundMemo) payload.refundMemo = refundMemo;
+
+    const sRes = await fetchImpl(`${SIDESHIFT_API_BASE}/shifts/variable`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
+    const sJson = await sRes.json().catch(() => null);
+    if (!sRes.ok) {
+      return {
+        ok: false,
+        status: sRes.status >= 400 && sRes.status < 500 ? 422 : 502,
+        code: sJson?.error?.code || "SHIFT_FAILED",
+        message: sJson?.error?.message || `SideShift /shifts/variable returned HTTP ${sRes.status}`
+      };
+    }
+    return { ok: true, status: 201, type: "variable", shift: sJson };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      code: "UPSTREAM_UNREACHABLE",
+      message: err?.message || "Failed to contact SideShift v2 shift endpoint."
+    };
+  }
+}
+
+export function clearSideShiftCaches() {
+  pairCache.clear();
+  coinsCache = { data: null, expiresAt: 0 };
+}
