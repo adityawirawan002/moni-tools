@@ -1,5 +1,11 @@
 import { APP_NAME, APP_VERSION, SWAP_PAIR_MAP, SWAP_PAIRS, TOOLS } from "./config.mjs";
-import { createSideShiftOrder, fetchSideShiftCoins, fetchSideShiftPair } from "./sideshift.mjs";
+import {
+  createSideShiftOrder,
+  fetchSideShiftCoins,
+  fetchSideShiftPair,
+  getAffiliateStatus
+} from "./sideshift.mjs";
+import { fetchRelayQuote } from "./relay.mjs";
 import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml, normalizeBaseUrl } from "./seo.mjs";
 import {
   renderCronRegexPage,
@@ -77,6 +83,7 @@ export async function fetch(request, env = {}, ctx = {}) {
   }
 
   const baseUrl = normalizeBaseUrl(env);
+  const affiliateStatus = getAffiliateStatus(env);
   const affiliateConfigured = Boolean(String(env?.SIDESHIFT_AFFILIATE_ID || "").trim());
   const adsgramBlockId = String(env?.ADSGRAM_BLOCK_ID || "").trim();
   const adsgramConfigured = Boolean(adsgramBlockId);
@@ -102,10 +109,49 @@ export async function fetch(request, env = {}, ctx = {}) {
       toolsCount: TOOLS.length,
       swapPairsCount: SWAP_PAIRS.length,
       affiliateConfigured,
+      authMode: affiliateStatus.authMode,
+      relayFallbackEnabled: affiliateStatus.relayFallbackEnabled,
       adsgramConfigured,
-      upstream: "sideshift-v2",
+      upstream: "sideshift-v2+relay",
       timestamp: new Date().toISOString()
     });
+  }
+
+  if (pathname === "/api/affiliate-status") {
+    if (request.method !== "GET") {
+      return jsonResponse({ ok: false, code: "METHOD_NOT_ALLOWED", message: "Use GET /api/affiliate-status" }, 405);
+    }
+    return jsonResponse(affiliateStatus, 200, "no-store");
+  }
+
+  if (pathname === "/api/relay-quote") {
+    if (request.method !== "POST" && request.method !== "GET") {
+      return jsonResponse(
+        { ok: false, code: "METHOD_NOT_ALLOWED", message: "Use POST or GET /api/relay-quote" },
+        405
+      );
+    }
+    let input = {};
+    if (request.method === "POST") {
+      try {
+        input = await request.json();
+      } catch {
+        return jsonResponse({ ok: false, code: "INVALID_JSON", message: "Request body must be valid JSON." }, 400);
+      }
+    } else {
+      input = {
+        originChainId: url.searchParams.get("originChainId"),
+        destinationChainId: url.searchParams.get("destinationChainId"),
+        originCurrency: url.searchParams.get("originCurrency"),
+        destinationCurrency: url.searchParams.get("destinationCurrency"),
+        amount: url.searchParams.get("amount"),
+        user: url.searchParams.get("user") || "",
+        recipient: url.searchParams.get("recipient") || "",
+        tradeType: url.searchParams.get("tradeType") || "EXACT_INPUT"
+      };
+    }
+    const result = await fetchRelayQuote(input, env, fetchImpl);
+    return jsonResponse(result, result.status || 500, "no-store");
   }
 
   if (pathname === "/api/pair") {

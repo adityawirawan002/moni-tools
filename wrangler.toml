@@ -16,7 +16,9 @@ COINS_CACHE_TTL_SECONDS = "300"
 
 # Optional monetization secrets/vars (set via Wrangler when ready):
 #   npx wrangler secret put SIDESHIFT_AFFILIATE_ID
-#   npx wrangler secret put SIDESHIFT_SECRET
+#   npx wrangler secret put SIDESHIFT_PUBKEY        # 64-char hex Ed25519 public key (preferred)
+#   npx wrangler secret put SIDESHIFT_SECRET_KEY    # 64-char hex Ed25519 32-byte raw seed (preferred)
+#   npx wrangler secret put SIDESHIFT_SECRET        # Optional legacy fallback secret
 #   ADSGRAM_BLOCK_ID = ""   # Optional TON USDT ad block ID for /tma
 
 [observability]

@@ -1,8 +1,33 @@
 export const APP_NAME = "MoniTools";
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.1.0";
 export const DEFAULT_BASE_URL = "https://tools.monis.dpdns.org";
-export const USER_AGENT = "MoniTools/1.0 (+https://tools.monis.dpdns.org)";
+export const USER_AGENT = "MoniTools/1.1 (+https://tools.monis.dpdns.org)";
 export const SIDESHIFT_API_BASE = "https://sideshift.ai/api/v2";
+export const RELAY_API_BASE = "https://api.relay.link";
+export const RELAY_FEE_RECIPIENT = "0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C";
+export const RELAY_FEE_BPS = "25";
+
+export const RELAY_ASSETS = [
+  { id: "8453:0x0000000000000000000000000000000000000000", chainId: 8453, chainName: "Base", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Base)" },
+  { id: "8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chainId: 8453, chainName: "Base", symbol: "USDC", decimals: 6, address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", label: "USDC (Base)" },
+  { id: "42161:0x0000000000000000000000000000000000000000", chainId: 42161, chainName: "Arbitrum", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Arbitrum)" },
+  { id: "42161:0xaf88d065e77c8cC2239327C5EDb3A432268e5831", chainId: 42161, chainName: "Arbitrum", symbol: "USDC", decimals: 6, address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", label: "USDC (Arbitrum)" },
+  { id: "42161:0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", chainId: 42161, chainName: "Arbitrum", symbol: "USDT", decimals: 6, address: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", label: "USDT (Arbitrum)" },
+  { id: "1:0x0000000000000000000000000000000000000000", chainId: 1, chainName: "Ethereum", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Ethereum)" },
+  { id: "1:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", chainId: 1, chainName: "Ethereum", symbol: "USDC", decimals: 6, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", label: "USDC (Ethereum)" },
+  { id: "1:0xdAC17F958D2ee523a2206206994597C13D831ec7", chainId: 1, chainName: "Ethereum", symbol: "USDT", decimals: 6, address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", label: "USDT (Ethereum)" },
+  { id: "10:0x0000000000000000000000000000000000000000", chainId: 10, chainName: "Optimism", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Optimism)" },
+  { id: "10:0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", chainId: 10, chainName: "Optimism", symbol: "USDC", decimals: 6, address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", label: "USDC (Optimism)" },
+  { id: "137:0x0000000000000000000000000000000000000000", chainId: 137, chainName: "Polygon", symbol: "POL", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "POL (Polygon)" },
+  { id: "137:0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", chainId: 137, chainName: "Polygon", symbol: "USDC", decimals: 6, address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", label: "USDC (Polygon)" },
+  { id: "56:0x0000000000000000000000000000000000000000", chainId: 56, chainName: "BSC", symbol: "BNB", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "BNB (BSC)" },
+  { id: "56:0x55d398326f99059fF775485246999027B3197955", chainId: 56, chainName: "BSC", symbol: "USDT", decimals: 18, address: "0x55d398326f99059fF775485246999027B3197955", label: "USDT (BSC)" },
+  { id: "43114:0x0000000000000000000000000000000000000000", chainId: 43114, chainName: "Avalanche", symbol: "AVAX", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "AVAX (Avalanche)" },
+  { id: "43114:0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", chainId: 43114, chainName: "Avalanche", symbol: "USDC", decimals: 6, address: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", label: "USDC (Avalanche)" },
+  { id: "59144:0x0000000000000000000000000000000000000000", chainId: 59144, chainName: "Linea", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Linea)" },
+  { id: "534352:0x0000000000000000000000000000000000000000", chainId: 534352, chainName: "Scroll", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Scroll)" },
+  { id: "130:0x0000000000000000000000000000000000000000", chainId: 130, chainName: "Unichain", symbol: "ETH", decimals: 18, address: "0x0000000000000000000000000000000000000000", label: "ETH (Unichain)" }
+];
 
 export const ECOSYSTEM_LINKS = [
   {

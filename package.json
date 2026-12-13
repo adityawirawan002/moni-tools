@@ -1,9 +1,9 @@
 {
   "name": "moni-tools",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "MoniTools — global developer, AI, and multi-chain crypto utility workbench with live non-custodial SideShift v2 cross-chain swaps and Telegram Mini App mode. Zero runtime dependencies.",
+  "description": "MoniTools — global developer, AI, and multi-chain crypto utility workbench with live non-custodial SideShift v2 (Ed25519) cross-chain swaps, Relay 59-chain EVM bridge fallback, and Telegram Mini App mode. Zero runtime dependencies.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/build.mjs && NODE_USE_ENV_PROXY=1 NODE_OPTIONS=\"--no-network-family-autoselection --dns-result-order=ipv4first\" node --test test/moni-tools.test.mjs",

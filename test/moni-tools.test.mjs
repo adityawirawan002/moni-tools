@@ -1,11 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import worker from "../dist/worker.mjs";
-import { LLM_MODELS, SWAP_PAIRS, TOOLS, USER_AGENT } from "../src/config.mjs";
+import {
+  LLM_MODELS,
+  RELAY_FEE_BPS,
+  RELAY_FEE_RECIPIENT,
+  SWAP_PAIRS,
+  TOOLS,
+  USER_AGENT
+} from "../src/config.mjs";
+import { signSideShiftRequest } from "../src/sideshift.mjs";
 import {
   analyzeCalldata,
   base64DecodeUtf8,
@@ -345,4 +354,254 @@ test("GET /api/pair validates bad inputs and returns live SideShift v2 quote for
   const live2 = await liveRes2.json();
   assert.equal(live2.ok, true);
   assert.equal(live2.cached, true);
+});
+
+// --- 5. MoniTools v1.1: Native Web Crypto Ed25519 SideShift Auth, /api/affiliate-status, Relay.link 25 bps ---
+test("Web Crypto Ed25519 signSideShiftRequest matches Node crypto.sign(null, ...) byte-for-byte", async () => {
+  const seed = crypto.randomBytes(32);
+  const secretKeyHex = seed.toString("hex");
+  const pkcs8Der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+  const nodePrivKey = crypto.createPrivateKey({ key: pkcs8Der, format: "der", type: "pkcs8" });
+  const nodePubKey = crypto.createPublicKey(nodePrivKey);
+  const spkiDer = nodePubKey.export({ format: "der", type: "spki" });
+  const pubkeyHex = spkiDer.subarray(spkiDer.length - 32).toString("hex");
+
+  const timestampMs = "1797173000123";
+  const method = "post";
+  const path = "/api/v2/shifts/variable";
+  const body = JSON.stringify({ depositCoin: "BTC", settleCoin: "USDT", affiliateId: "aff_demo" });
+
+  const signed = await signSideShiftRequest({
+    method,
+    path,
+    body,
+    timestampMs,
+    pubkeyHex,
+    secretKeyHex
+  });
+
+  const expectedCanonical = `${timestampMs}POST${path}${body}`;
+  const expectedSigHex = crypto.sign(null, Buffer.from(expectedCanonical, "utf8"), nodePrivKey).toString("hex");
+
+  assert.equal(signed.canonicalMessage, expectedCanonical);
+  assert.equal(signed.signatureHex.length, 128);
+  assert.equal(signed.signatureHex, expectedSigHex);
+  assert.equal(signed.headers["x-sideshift-key"], pubkeyHex);
+  assert.equal(signed.headers["x-sideshift-timestamp"], timestampMs);
+  assert.equal(signed.headers["x-sideshift-signature"], expectedSigHex);
+  assert.equal(
+    crypto.verify(null, Buffer.from(expectedCanonical, "utf8"), nodePubKey, Buffer.from(signed.signatureHex, "hex")),
+    true
+  );
+});
+
+test("POST /api/shift attaches Ed25519 x-sideshift-* headers (and legacy fallback) with exact canonical signature", async () => {
+  const seed = crypto.randomBytes(32);
+  const secretKeyHex = seed.toString("hex");
+  const pkcs8Der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+  const nodePrivKey = crypto.createPrivateKey({ key: pkcs8Der, format: "der", type: "pkcs8" });
+  const nodePubKey = crypto.createPublicKey(nodePrivKey);
+  const spkiDer = nodePubKey.export({ format: "der", type: "spki" });
+  const pubkeyHex = spkiDer.subarray(spkiDer.length - 32).toString("hex");
+
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+    if (url.endsWith("/quotes")) {
+      return new Response(JSON.stringify({ id: "quote_fixed_1" }), { status: 201 });
+    }
+    return new Response(JSON.stringify({ id: "shift_ed25519_1", depositAddress: "bc1qsigned" }), { status: 201 });
+  };
+
+  // Fixed shift hits /api/v2/quotes AND /api/v2/shifts/fixed — both must be Ed25519 signed
+  const reqFixed = new Request("https://tools.monis.dpdns.org/api/shift", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "cf-connecting-ip": "198.51.100.77"
+    },
+    body: JSON.stringify({
+      depositCoin: "BTC",
+      depositNetwork: "bitcoin",
+      settleCoin: "USDT",
+      settleNetwork: "ethereum",
+      settleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+      type: "fixed",
+      depositAmount: "0.05"
+    })
+  });
+  const resFixed = await worker.fetch(reqFixed, {
+    SIDESHIFT_AFFILIATE_ID: "aff_ed_99",
+    SIDESHIFT_PUBKEY: pubkeyHex,
+    SIDESHIFT_SECRET_KEY: secretKeyHex,
+    __fetch: mockFetch
+  });
+  assert.equal(resFixed.status, 201);
+  assert.equal(calls.length, 2);
+
+  for (const call of calls) {
+    const parsedUrl = new URL(call.url);
+    const ts = call.headers["x-sideshift-timestamp"];
+    const sigHex = call.headers["x-sideshift-signature"];
+    assert.equal(call.headers["x-sideshift-key"], pubkeyHex);
+    assert.equal(call.headers["x-user-ip"], "198.51.100.77");
+    assert.equal(call.headers["Content-Type"], "application/json");
+    assert.ok(/^\d{13,}$/.test(ts), "timestamp must be ms string");
+    assert.equal(sigHex.length, 128);
+    const canonical = `${ts}POST${parsedUrl.pathname}${call.body}`;
+    assert.equal(
+      crypto.verify(null, Buffer.from(canonical, "utf8"), nodePubKey, Buffer.from(sigHex, "hex")),
+      true
+    );
+    assert.equal(call.headers["x-sideshift-secret"], undefined);
+  }
+
+  // Legacy fallback check
+  let legacyHeaders = null;
+  const resLegacy = await worker.fetch(
+    new Request("https://tools.monis.dpdns.org/api/shift", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.88" },
+      body: JSON.stringify({
+        depositCoin: "BTC",
+        depositNetwork: "bitcoin",
+        settleCoin: "USDT",
+        settleNetwork: "ethereum",
+        settleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+      })
+    }),
+    {
+      SIDESHIFT_AFFILIATE_ID: "aff_legacy_1",
+      SIDESHIFT_SECRET: "legacy_secret_value",
+      __fetch: async (url, init) => {
+        legacyHeaders = init.headers;
+        return new Response(JSON.stringify({ id: "shift_legacy_1" }), { status: 201 });
+      }
+    }
+  );
+  assert.equal(resLegacy.status, 201);
+  assert.equal(legacyHeaders["x-sideshift-secret"], "legacy_secret_value");
+  assert.equal(legacyHeaders["x-sideshift-signature"], undefined);
+});
+
+test("GET /api/affiliate-status reports ed25519 / legacy / none accurately and never exposes secrets", async () => {
+  const rNone = await worker.fetch(new Request("https://tools.monis.dpdns.org/api/affiliate-status"), {});
+  assert.equal(rNone.status, 200);
+  assert.deepEqual(await rNone.json(), {
+    configured: false,
+    authMode: "none",
+    relayFallbackEnabled: true
+  });
+
+  const secretVal = "super_secret_legacy_token_xyz";
+  const rLegacy = await worker.fetch(new Request("https://tools.monis.dpdns.org/api/affiliate-status"), {
+    SIDESHIFT_AFFILIATE_ID: "aff_secret_id",
+    SIDESHIFT_SECRET: secretVal
+  });
+  const legacyText = await rLegacy.text();
+  assert.ok(!legacyText.includes(secretVal));
+  assert.ok(!legacyText.includes("aff_secret_id"));
+  assert.deepEqual(JSON.parse(legacyText), {
+    configured: true,
+    authMode: "legacy",
+    relayFallbackEnabled: true
+  });
+
+  const pubHex = "a".repeat(64);
+  const secHex = "b".repeat(64);
+  const rEd = await worker.fetch(new Request("https://tools.monis.dpdns.org/api/affiliate-status"), {
+    SIDESHIFT_AFFILIATE_ID: "aff_ed_id",
+    SIDESHIFT_PUBKEY: pubHex,
+    SIDESHIFT_SECRET_KEY: secHex
+  });
+  const edText = await rEd.text();
+  assert.ok(!edText.includes(pubHex));
+  assert.ok(!edText.includes(secHex));
+  assert.ok(!edText.includes("aff_ed_id"));
+  assert.deepEqual(JSON.parse(edText), {
+    configured: true,
+    authMode: "ed25519",
+    relayFallbackEnabled: true
+  });
+});
+
+test("POST & GET /api/relay-quote enforce 25 bps appFees + User-Agent and return live Relay.link fees.app", async () => {
+  // Input validation
+  const badRes = await worker.fetch(
+    new Request("https://tools.monis.dpdns.org/api/relay-quote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ originChainId: -1 })
+    }),
+    {}
+  );
+  assert.equal(badRes.status, 400);
+
+  // Mocked GET verification of exact outgoing Relay request payload & User-Agent
+  let capturedRelay = null;
+  const mockGetRes = await worker.fetch(
+    new Request(
+      "https://tools.monis.dpdns.org/api/relay-quote?originChainId=8453&destinationChainId=42161&originCurrency=0x0000000000000000000000000000000000000000&destinationCurrency=0xaf88d065e77c8cC2239327C5EDb3A432268e5831&amount=100000000000000000"
+    ),
+    {
+      __fetch: async (url, init) => {
+        capturedRelay = { url, headers: init.headers, body: JSON.parse(init.body) };
+        return new Response(
+          JSON.stringify({
+            requestId: "mock_req_1",
+            fees: { app: { amount: "250000000000000", amountFormatted: "0.00025", amountUsd: "0.37" } },
+            details: {
+              currencyIn: { amount: "100000000000000000", amountFormatted: "0.1", currency: { symbol: "ETH" } },
+              currencyOut: { amount: "150000000", amountFormatted: "150.0", currency: { symbol: "USDC" } },
+              rate: "1500"
+            },
+            steps: [{ id: "deposit" }]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+    }
+  );
+  assert.equal(mockGetRes.status, 200);
+  assert.equal(capturedRelay.url, "https://api.relay.link/quote");
+  assert.equal(capturedRelay.headers["User-Agent"], "MoniTools/1.1 (+https://tools.monis.dpdns.org)");
+  assert.deepEqual(capturedRelay.body.appFees, [
+    { recipient: RELAY_FEE_RECIPIENT, fee: RELAY_FEE_BPS }
+  ]);
+
+  // Live Relay.link quote verifying real fees.app for 25 bps (0.00025 ETH on 0.1 ETH)
+  const liveRelayRes = await worker.fetch(
+    new Request("https://tools.monis.dpdns.org/api/relay-quote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originChainId: 8453,
+        destinationChainId: 42161,
+        originCurrency: "0x0000000000000000000000000000000000000000",
+        destinationCurrency: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        amount: "100000000000000000"
+      })
+    }),
+    {}
+  );
+  assert.equal(liveRelayRes.status, 200);
+  const liveRelay = await liveRelayRes.json();
+  assert.equal(liveRelay.ok, true);
+  assert.equal(liveRelay.provider, "relay");
+  assert.equal(liveRelay.feeBps, 25);
+  assert.ok(liveRelay.fees && liveRelay.fees.app, "Relay response must include fees.app");
+  assert.equal(liveRelay.fees.app.amount, "250000000000000");
+  assert.equal(liveRelay.fees.app.amountFormatted, "0.00025");
+  assert.ok(Number(liveRelay.quote.amountOutFormatted) > 0);
+});
+
+test("/swap, /swap/btc-to-usdt, and /tma render both SideShift 197-Coin and Relay 59-Chain mode switcher", async () => {
+  for (const path of ["/swap", "/swap/btc-to-usdt", "/tma"]) {
+    const res = await worker.fetch(new Request(`https://tools.monis.dpdns.org${path}`), {});
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes("SideShift 197-Coin (BTC/XMR/TON/Global)"), `${path} missing SideShift tab`);
+    assert.ok(html.includes("Relay 59-Chain EVM Bridge (Zero Geo-Block, 0.25%)"), `${path} missing Relay tab`);
+    assert.ok(html.includes("data-relay-from"), `${path} missing Relay selector`);
+  }
 });

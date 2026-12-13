@@ -4,6 +4,7 @@ import {
   EVM_CHAINS,
   EVM_SELECTORS,
   LLM_MODELS,
+  RELAY_ASSETS,
   SWAP_PAIRS,
   TOOLS
 } from "./config.mjs";
@@ -66,6 +67,12 @@ function renderAssetOptions(selectedId) {
   ).join("");
 }
 
+function renderRelayAssetOptions(selectedId) {
+  return RELAY_ASSETS.map(
+    (a) => `<option value="${esc(a.id)}" data-decimals="${a.decimals}" data-symbol="${esc(a.symbol)}"${a.id === selectedId ? " selected" : ""}>${esc(a.label)}</option>`
+  ).join("");
+}
+
 function renderSwapDesk({
   from = "btc-bitcoin",
   to = "usdt-ethereum",
@@ -73,6 +80,7 @@ function renderSwapDesk({
   affiliateConfigured = false,
   compact = false
 }) {
+  const uid = compact ? "tma" : "main";
   const shiftSection = affiliateConfigured
     ? `<form data-shift-form class="stack" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
         <div class="field-grid">
@@ -100,51 +108,109 @@ function renderSwapDesk({
 
   return `<div class="panel" data-swap-widget>
     <div class="panel-header">
-      <h2>${compact ? "Instant Cross-Chain Quote" : "Live 197-Coin Swap Quote"}</h2>
-      <span class="tag live"><span class="dot"></span>SideShift v2</span>
+      <h2>${compact ? "Instant Cross-Chain Quote" : "Live 197-Coin & 59-Chain Swap Desk"}</h2>
+      <span class="tag live" data-swap-badge><span class="dot"></span>SideShift v2 + Relay</span>
     </div>
-    <div class="field-grid">
-      <div class="field">
-        <label for="swap-from-${compact ? "tma" : "main"}">Send Asset & Network</label>
-        <select id="swap-from-${compact ? "tma" : "main"}" data-swap-from>${renderAssetOptions(from)}</select>
-      </div>
-      <div class="field">
-        <label for="swap-to-${compact ? "tma" : "main"}">Receive Asset & Network</label>
-        <select id="swap-to-${compact ? "tma" : "main"}" data-swap-to>${renderAssetOptions(to)}</select>
-      </div>
+    <div class="swap-mode-bar" role="tablist" aria-label="Swap routing engine">
+      <button type="button" class="swap-mode-btn active" role="tab" aria-selected="true" data-swap-mode-btn="sideshift">
+        SideShift 197-Coin (BTC/XMR/TON/Global)
+        <span class="mode-sub">Non-custodial UTXO + EVM + TON + SOL</span>
+      </button>
+      <button type="button" class="swap-mode-btn" role="tab" aria-selected="false" data-swap-mode-btn="relay">
+        Relay 59-Chain EVM Bridge (Zero Geo-Block, 0.25%)
+        <span class="mode-sub">Permissionless US &amp; Global EVM instant bridge</span>
+      </button>
     </div>
-    <div class="field-grid swap-amount-row" style="margin-top:12px;align-items:end">
-      <div class="field">
-        <label for="swap-amt-${compact ? "tma" : "main"}">Deposit Amount</label>
-        <input id="swap-amt-${compact ? "tma" : "main"}" type="number" step="any" min="0" data-swap-amount value="${esc(amount)}">
+    <div data-swap-pane="sideshift">
+      <div class="field-grid">
+        <div class="field">
+          <label for="swap-from-${uid}">Send Asset & Network</label>
+          <select id="swap-from-${uid}" data-swap-from>${renderAssetOptions(from)}</select>
+        </div>
+        <div class="field">
+          <label for="swap-to-${uid}">Receive Asset & Network</label>
+          <select id="swap-to-${uid}" data-swap-to>${renderAssetOptions(to)}</select>
+        </div>
       </div>
-      <div class="btn-row">
-        <button type="button" class="btn" data-swap-flip>Flip Pair</button>
-        <button type="button" class="btn" data-swap-refresh>Refresh Rate</button>
-        ${compact ? "" : `<button type="button" class="btn" data-load-coins>Load All 197 Coins</button>`}
+      <div class="field-grid swap-amount-row" style="margin-top:12px;align-items:end">
+        <div class="field">
+          <label for="swap-amt-${uid}">Deposit Amount</label>
+          <input id="swap-amt-${uid}" type="number" step="any" min="0" data-swap-amount value="${esc(amount)}">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" data-swap-flip>Flip Pair</button>
+          <button type="button" class="btn" data-swap-refresh>Refresh Rate</button>
+          ${compact ? "" : `<button type="button" class="btn" data-load-coins>Load All 197 Coins</button>`}
+        </div>
       </div>
+      <div class="stat-strip">
+        <div class="stat-cell">
+          <div class="stat-label">Live Exchange Rate</div>
+          <div class="stat-val" data-swap-rate>Loading...</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">Estimated Receive</div>
+          <div class="stat-val amber" data-swap-est>—</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">Min Deposit</div>
+          <div class="stat-val" data-swap-min>—</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">Max Deposit</div>
+          <div class="stat-val" data-swap-max>—</div>
+        </div>
+      </div>
+      <div data-swap-status class="status-banner">Connecting to SideShift v2 quote endpoint...</div>
+      <div data-swap-meta class="field-hint mono" style="margin-top:8px">Source: SideShift.ai v2 · Zero KYC · Non-custodial</div>
+      ${shiftSection}
     </div>
-    <div class="stat-strip">
-      <div class="stat-cell">
-        <div class="stat-label">Live Exchange Rate</div>
-        <div class="stat-val" data-swap-rate>Loading...</div>
+    <div data-swap-pane="relay" hidden>
+      <div class="field-grid">
+        <div class="field">
+          <label for="relay-from-${uid}">Origin Chain &amp; Token</label>
+          <select id="relay-from-${uid}" data-relay-from>${renderRelayAssetOptions("8453:0x0000000000000000000000000000000000000000")}</select>
+        </div>
+        <div class="field">
+          <label for="relay-to-${uid}">Destination Chain &amp; Token</label>
+          <select id="relay-to-${uid}" data-relay-to>${renderRelayAssetOptions("42161:0xaf88d065e77c8cC2239327C5EDb3A432268e5831")}</select>
+        </div>
       </div>
-      <div class="stat-cell">
-        <div class="stat-label">Estimated Receive</div>
-        <div class="stat-val amber" data-swap-est>—</div>
+      <div class="field-grid swap-amount-row" style="margin-top:12px;align-items:end">
+        <div class="field">
+          <label for="relay-amt-${uid}">Bridge / Swap Amount</label>
+          <input id="relay-amt-${uid}" type="number" step="any" min="0" data-relay-amount value="0.1">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" data-relay-flip>Flip Chains</button>
+          <button type="button" class="btn btn-primary" data-relay-refresh>Get Relay Quote</button>
+        </div>
       </div>
-      <div class="stat-cell">
-        <div class="stat-label">Min Deposit</div>
-        <div class="stat-val" data-swap-min>—</div>
+      <div class="field" style="margin-top:10px">
+        <label for="relay-user-${uid}">Sender EVM Wallet (Optional — for executable calldata)</label>
+        <input id="relay-user-${uid}" type="text" data-relay-user placeholder="0x... (leave blank for instant read-only quote)">
       </div>
-      <div class="stat-cell">
-        <div class="stat-label">Max Deposit</div>
-        <div class="stat-val" data-swap-max>—</div>
+      <div class="stat-strip">
+        <div class="stat-cell">
+          <div class="stat-label">Estimated Receive</div>
+          <div class="stat-val amber" data-relay-out>—</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">Rate / Impact</div>
+          <div class="stat-val" data-relay-rate>—</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">Est. Bridge Time</div>
+          <div class="stat-val" data-relay-time>—</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-label">App Fee (0.25%)</div>
+          <div class="stat-val" data-relay-fee>—</div>
+        </div>
       </div>
+      <div data-relay-status class="status-banner">Permissionless 59-chain EVM bridge via Relay.link — zero geo-block, works in US &amp; globally.</div>
+      <div data-relay-meta class="field-hint mono" style="margin-top:8px">Source: Relay.link · 25 bps app fee · Non-custodial</div>
     </div>
-    <div data-swap-status class="status-banner">Connecting to SideShift v2 quote endpoint...</div>
-    <div data-swap-meta class="field-hint mono" style="margin-top:8px">Source: SideShift.ai v2 · Zero KYC · Non-custodial</div>
-    ${shiftSection}
   </div>`;
 }
 

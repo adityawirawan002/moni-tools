@@ -184,9 +184,11 @@ ${pairLines}
 
 ## Read-Only & Shift APIs
 - GET ${baseUrl}/api/health — Service version, tool count, and affiliate/Adsgram runtime status.
+- GET ${baseUrl}/api/affiliate-status — SideShift auth mode (ed25519 / legacy / none) and Relay fallback availability (never exposes secrets).
 - GET ${baseUrl}/api/pair?from=btc-bitcoin&to=usdt-ethereum — Live SideShift v2 rate, min, max, and networks (30s edge cache).
 - GET ${baseUrl}/api/coins — Live SideShift v2 197-coin network directory (5m edge cache).
 - POST ${baseUrl}/api/shift — Creates a variable or fixed non-custodial SideShift order when SIDESHIFT_AFFILIATE_ID is configured (returns HTTP 503 AFFILIATE_NOT_CONFIGURED in preview mode).
+- POST / GET ${baseUrl}/api/relay-quote — Permissionless 59-chain EVM bridge/swap quote via Relay.link (25 bps app fee, zero geo-block).
 
 ## Sister Services
 ${ecoLines}

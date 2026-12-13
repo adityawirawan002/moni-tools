@@ -25,6 +25,7 @@ const [
   configSrc,
   calculatorsSrc,
   sideshiftSrc,
+  relaySrc,
   seoSrc,
   renderSrc,
   workerSrc,
@@ -34,6 +35,7 @@ const [
   read("src/config.mjs"),
   read("src/calculators.mjs"),
   read("src/sideshift.mjs"),
+  read("src/relay.mjs"),
   read("src/seo.mjs"),
   read("src/render.mjs"),
   read("src/worker.mjs"),
@@ -67,6 +69,7 @@ const workerParts = [
   "// Generated deterministically by scripts/build.mjs.",
   stripAllModuleSyntax(configSrc).trim(),
   stripAllModuleSyntax(sideshiftSrc).trim(),
+  stripAllModuleSyntax(relaySrc).trim(),
   stripAllModuleSyntax(seoSrc).trim(),
   inlinedRender.trim(),
   stripImports(workerSrc).trim(),
@@ -103,7 +106,7 @@ await writeFile(join(root, "dist/worker.mjs"), bytes);
 
 const manifest = {
   name: "moni-tools",
-  version: "1.0.0",
+  version: "1.1.0",
   bytes: bytes.length,
   kib: Number((bytes.length / 1024).toFixed(1)),
   sha256,

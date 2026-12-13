@@ -729,6 +729,66 @@ tr.highlight-row td {
   display: block;
 }
 
+.swap-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 4px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.swap-mode-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.swap-mode-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.swap-mode-btn.active {
+  background: var(--surface-raised);
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.swap-mode-btn .mode-sub {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.swap-mode-btn.active .mode-sub {
+  color: var(--accent);
+}
+
+[data-swap-pane][hidden] {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .swap-mode-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* --- Ecosystem Cross-Links Rail --- */
 .eco-strip {
   display: grid;

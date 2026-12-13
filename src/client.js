@@ -77,7 +77,33 @@ function initSwapWidgets(boot) {
   const widgets = $$("[data-swap-widget]");
   if (!widgets.length) return;
 
+  function decimalToBaseUnits(amountStr, decimals) {
+    const clean = String(amountStr || "").trim();
+    if (!/^\d+(\.\d+)?$/.test(clean)) return null;
+    const parts = clean.split(".");
+    const whole = parts[0] || "0";
+    const fracRaw = parts[1] || "";
+    const frac = fracRaw.slice(0, decimals).padEnd(decimals, "0");
+    const combined = `${whole}${frac}`.replace(/^0+/, "");
+    return combined || null;
+  }
+
+  function parseRelayAssetVal(val, sel) {
+    const [chainStr, addr] = String(val || "").split(":");
+    const opt = sel?.selectedOptions?.[0];
+    return {
+      chainId: Number(chainStr),
+      address: addr || "",
+      decimals: Number(opt?.getAttribute("data-decimals") || 18),
+      symbol: opt?.getAttribute("data-symbol") || "TOKEN"
+    };
+  }
+
   widgets.forEach((widget) => {
+    const modeBtns = $$("[data-swap-mode-btn]", widget);
+    const panes = $$("[data-swap-pane]", widget);
+    const badgeEl = $("[data-swap-badge]", widget);
+
     const fromSel = $("[data-swap-from]", widget);
     const toSel = $("[data-swap-to]", widget);
     const amtInput = $("[data-swap-amount]", widget);
@@ -93,7 +119,136 @@ function initSwapWidgets(boot) {
     const shiftForm = $("[data-shift-form]", widget);
     const shiftResult = $("[data-shift-result]", widget);
 
+    const relayFromSel = $("[data-relay-from]", widget);
+    const relayToSel = $("[data-relay-to]", widget);
+    const relayAmtInput = $("[data-relay-amount]", widget);
+    const relayUserInput = $("[data-relay-user]", widget);
+    const relayFlipBtn = $("[data-relay-flip]", widget);
+    const relayRefreshBtn = $("[data-relay-refresh]", widget);
+    const relayOutEl = $("[data-relay-out]", widget);
+    const relayRateEl = $("[data-relay-rate]", widget);
+    const relayTimeEl = $("[data-relay-time]", widget);
+    const relayFeeEl = $("[data-relay-fee]", widget);
+    const relayStatusEl = $("[data-relay-status]", widget);
+    const relayMetaEl = $("[data-relay-meta]", widget);
+
     let currentQuote = null;
+    let relayLoadedOnce = false;
+
+    function setSwapMode(mode) {
+      modeBtns.forEach((btn) => {
+        const active = btn.getAttribute("data-swap-mode-btn") === mode;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      panes.forEach((pane) => {
+        const active = pane.getAttribute("data-swap-pane") === mode;
+        pane.hidden = !active;
+      });
+      if (badgeEl) {
+        badgeEl.textContent = mode === "relay" ? "Relay 59-Chain (0.25%)" : "SideShift v2 (197-Coin)";
+      }
+      if (mode === "relay" && !relayLoadedOnce) {
+        relayLoadedOnce = true;
+        fetchRelay();
+      }
+    }
+
+    modeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => setSwapMode(btn.getAttribute("data-swap-mode-btn")));
+    });
+
+    async function fetchRelay() {
+      if (!relayFromSel || !relayToSel) return;
+      const orig = parseRelayAssetVal(relayFromSel.value, relayFromSel);
+      const dest = parseRelayAssetVal(relayToSel.value, relayToSel);
+      const baseAmt = decimalToBaseUnits(relayAmtInput?.value || "0.1", orig.decimals);
+      if (!baseAmt) {
+        if (relayStatusEl) {
+          relayStatusEl.className = "status-banner amber";
+          relayStatusEl.textContent = "Enter a positive numeric amount to request a Relay 59-chain quote.";
+        }
+        return;
+      }
+      if (relayStatusEl) {
+        relayStatusEl.className = "status-banner";
+        relayStatusEl.textContent = `Quoting Relay bridge ${orig.symbol} (chain ${orig.chainId}) → ${dest.symbol} (chain ${dest.chainId})...`;
+      }
+      try {
+        const payload = {
+          originChainId: orig.chainId,
+          destinationChainId: dest.chainId,
+          originCurrency: orig.address,
+          destinationCurrency: dest.address,
+          amount: baseAmt,
+          tradeType: "EXACT_INPUT"
+        };
+        const userAddr = String(relayUserInput?.value || "").trim();
+        if (userAddr) payload.user = userAddr;
+        const res = await fetch("/api/relay-quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (relayOutEl) relayOutEl.textContent = "Unavailable";
+          if (relayRateEl) relayRateEl.textContent = "—";
+          if (relayTimeEl) relayTimeEl.textContent = "—";
+          if (relayFeeEl) relayFeeEl.textContent = "—";
+          if (relayStatusEl) {
+            relayStatusEl.className = "status-banner bad";
+            relayStatusEl.textContent = `${data.code || "RELAY_ERROR"}: ${data.message || "Relay quote unavailable."}`;
+          }
+          return;
+        }
+        const q = data.quote || {};
+        if (relayOutEl) {
+          relayOutEl.textContent = `${fmtNum(Number(q.amountOutFormatted || 0), 6)} ${q.destinationSymbol || dest.symbol}`;
+          relayOutEl.classList.remove("quote-flash");
+          void relayOutEl.offsetWidth;
+          relayOutEl.classList.add("quote-flash");
+        }
+        if (relayRateEl) {
+          const rateStr = q.rate ? fmtNum(Number(q.rate), 6) : "—";
+          const impStr = q.totalImpactPercent ? ` (${q.totalImpactPercent}%)` : "";
+          relayRateEl.textContent = `${rateStr}${impStr}`;
+        }
+        if (relayTimeEl) {
+          relayTimeEl.textContent = q.timeEstimateSeconds != null ? `~${q.timeEstimateSeconds}s` : "Instant";
+        }
+        if (relayFeeEl) {
+          relayFeeEl.textContent = q.appFeeUsd ? `$${fmtNum(Number(q.appFeeUsd), 4)}` : `${data.feeBps || 25} bps`;
+        }
+        if (relayStatusEl) {
+          relayStatusEl.className = "status-banner good";
+          const usdText = q.amountOutUsd ? ` (~$${fmtNum(Number(q.amountOutUsd), 2)})` : "";
+          const stepsCount = Array.isArray(data.steps) ? data.steps.length : 0;
+          relayStatusEl.textContent = `Live Relay quote ready${usdText} · ${stepsCount} executable EVM step(s) · Zero geo-block.`;
+        }
+        if (relayMetaEl) {
+          relayMetaEl.textContent = `Source: Relay.link (25 bps app fee · Gas $${q.gasFeeUsd || "0"} · Relayer $${q.relayerFeeUsd || "0"}) · ${new Date(data.fetchedAt).toUTCString()}`;
+        }
+      } catch (err) {
+        if (relayStatusEl) {
+          relayStatusEl.className = "status-banner bad";
+          relayStatusEl.textContent = `Network error fetching Relay quote: ${err?.message || "request failed"}`;
+        }
+      }
+    }
+
+    if (relayFromSel) relayFromSel.addEventListener("change", fetchRelay);
+    if (relayToSel) relayToSel.addEventListener("change", fetchRelay);
+    if (relayRefreshBtn) relayRefreshBtn.addEventListener("click", fetchRelay);
+    if (relayFlipBtn) {
+      relayFlipBtn.addEventListener("click", () => {
+        if (!relayFromSel || !relayToSel) return;
+        const prev = relayFromSel.value;
+        relayFromSel.value = relayToSel.value;
+        relayToSel.value = prev;
+        fetchRelay();
+      });
+    }
 
     function renderEstimate() {
       if (!currentQuote) {
